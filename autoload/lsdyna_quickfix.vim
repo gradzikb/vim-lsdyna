@@ -17,9 +17,10 @@ function! lsdyna_quickfix#KeywordNoParse_textfunc(info)
   let qf_lines = []
   for idx in range(a:info.start_idx - 1, a:info.end_idx - 1)
     let kword = eval(qf_items[idx].text)
+    let sel  = kword.sel ? '>' : ' '
     let hide = kword.hide ? '$ ' : '  '
     let name = kword.name
-    let qf_line = hide..name
+    let qf_line = sel..hide..name
     call add(qf_lines, qf_line)
   endfor
 
@@ -34,7 +35,7 @@ function! lsdyna_quickfix#KeywordNoParse_bufferfunc()
   "-----------------------------------------------------------------------------
 
   call lsdyna_quickfix#BufferCommands()
-  "let &l:statusline = '*'
+  let &l:statusline = 'LsManager (use "?" for list all commands)'
 
 endfunction
 
@@ -57,10 +58,11 @@ function! lsdyna_quickfix#Keyword_textfunc(info)
   let qf_lines = []
   for kword in qf_items
     let hide  = kword.hide ? '$' : ' '
+    let sel   = kword.sel ? '>' : ' '
     let id    = kword.id->printf('%9s')
     let title = kword.title->printf('%-'..max([57,max_length])..'s')
     let type  = kword.type
-    let qf_line = hide..id..' '..title..' | '..type
+    let qf_line = sel..hide..id..' '..title..' | '..type
     call add(qf_lines, qf_line)
   endfor
 
@@ -75,7 +77,7 @@ function! lsdyna_quickfix#Keyword_bufferfunc()
   "-----------------------------------------------------------------------------
 
   call lsdyna_quickfix#BufferCommands()
-  "let &l:statusline = 'Keywords'
+  let &l:statusline = 'LsManager (use "?" for list all commands)'
 
 endfunction
 
@@ -129,13 +131,15 @@ function! lsdyna_quickfix#Include_textfunc(info)
   "for incl in qf_items
   for idx in range(qf_items->len())
     let incl  = qf_items[idx]
+    let sel   = incl.sel ? '>' : ' '
     " remove path separator if at the end, it make difference for fnamemodify(":t")
-    let name = incl.path[-1:] =~? '[/\\]' ? incl.path[:-2] : incl.path 
+    let name  = incl.path[-1:] =~? '[/\\]' ? incl.path[:-2] : incl.path 
     let path  = printf('%-'..max([68, maxlen])..'s', treelvls[idx]..fnamemodify(name,':t'))
-    let read  = incl.read <= 0 ? 'error' : ''
+    let errmsg = len(incl.path) < 260 ? 'error' : 'error long path'
+    let read  = incl.read <= 0 ? errmsg : ''
     let type  = incl.type
     let hide  = incl.hide ? '$ ' : '  ' 
-    let qf_line = hide..path..' | '..type..' '..read
+    let qf_line = sel..hide..path..' | '..type..' '..read
     call add(qf_lines, qf_line)
   endfor
 
@@ -151,15 +155,16 @@ function! lsdyna_quickfix#Include_bufferfunc()
 
   call lsdyna_quickfix#BufferCommands()
 
-  let &l:statusline ..= '| (C-c)opy (C-d)elete (C-r|r)ename'
+  "let &l:statusline ..= '| (C-c)opy (C-d)elete (C-r|r)ename'
   "unmap <buffer> <CR>
   nnoremap <buffer><silent> <ESC> :cclose<CR>zz
   nmap <buffer><silent> <CR> :cclose<CR>gf
   nmap <buffer><silent> <kEnter> <CR>
+  nmap <buffer><silent> gv <ESC>gv
   nmap <buffer><silent> gf <ESC>gf
   nmap <buffer><silent> gF <ESC>gF
-  nmap <buffer><silent> gt <ESC><C-w>gf
-  nmap <buffer><silent> gT <ESC><C-w>gf:tabrewind<CR>:call lsdyna_manager#QfOpen(g:lsdyna_qfid_lastIncl, 0)<CR>
+  nmap <buffer><silent> gt <ESC>gt
+  nmap <buffer><silent> gT <ESC>gT
   nmap <buffer><silent> gd <ESC>gd
   nmap <buffer><silent> gD <ESC>gD
   nmap <buffer><silent> g<C-d> <ESC>g<C-d>
@@ -188,6 +193,7 @@ function! lsdyna_quickfix#Parameter_textfunc(info)
 
   let qf_lines = []
   for param in qf_items
+    let sel   = param.sel ? '>' : ' '
     let ptype = param.ptype
     let pname = param.pname->printf('%9s')
 
@@ -211,7 +217,7 @@ function! lsdyna_quickfix#Parameter_textfunc(info)
     let scope = param.type =~# 'LOCAL' ? 'L' : ' '
     let dub   = count(pnames, param.pname, 1) > 1 ? 'D' : ' '
 
-    let qf_line = ptype..' '..pname..' = '..peval..pval..'| '..'['..scope..ktype..dub..']'
+    let qf_line = sel..ptype..' '..pname..' = '..peval..pval..'| '..'['..scope..ktype..dub..']'
     call add(qf_lines, qf_line)
   endfor
 
@@ -226,7 +232,7 @@ function! lsdyna_quickfix#Parameter_bufferfunc()
   "-----------------------------------------------------------------------------
 
   call lsdyna_quickfix#BufferCommands()
-  let &l:statusline = 'Parameters'
+  let &l:statusline = 'LsManager (use "?" for list all commands)'
 
 endfunction
 
@@ -249,7 +255,8 @@ function! lsdyna_quickfix#BufferCommands()
   setlocal nolist
   setlocal number
   setlocal nowrap
-  let &l:statusline = '(h)elp (b)ack un(c)omment (d)elete (e)xecute (f)ind (y)ank (p)ut (x)item'
+  "let &l:statusline = '(b)ack un(c)omment (d)elete (f)ind (y)ank (p)ut (x)item'
+  let &l:statusline = 'LsManager (use "?" for list all commands)'
   " quit commands
   nnoremap <buffer><silent> <ESC> :cclose<CR>'X
   nnoremap <buffer><silent> <CR> :cclose<CR>zz
@@ -273,15 +280,23 @@ function! lsdyna_quickfix#BufferCommands()
   nnoremap <buffer><silent> y :call <SID>QfNormalCmd('y')<CR>
   nnoremap <buffer><silent> Y :call <SID>QfNormalCmd('Y')<CR>
   nnoremap <buffer><silent> <C-y> :call <SID>QfNormalCmd('C-y')<CR>
+  nnoremap <buffer><silent> <C-d> :call <SID>QfNormalCmd('C-d')<CR>
   nnoremap <buffer><silent> p :call <SID>QfNormalCmd('p')<CR>
   nnoremap <buffer><silent> P :call <SID>QfNormalCmd('P')<CR>
+  nnoremap <buffer><silent> <C-p> :call <SID>QfNormalCmd('C-p')<CR>
   nnoremap <buffer><silent> R :call <SID>QfNormalCmd('R')<CR>
-  nnoremap <buffer><silent> h :call <SID>QfNormalCmd('h')<CR>
+  nnoremap <buffer><silent> ? :call <SID>QfNormalCmd('?')<CR>
+  nnoremap <buffer><silent> s :call <SID>QfNormalCmd('s')<CR>
   nnoremap <buffer><silent> f :call <SID>QfFilter('','f')<CR>
   nnoremap <buffer><silent> F :call <SID>QfFilter('','F')<CR>
   nnoremap <buffer><silent> 4 :call <SID>QfFilter('\$','F')<CR>
   nnoremap <buffer><silent> $ :call <SID>QfFilter('\$','f')<CR>
-  nnoremap <buffer> e :cclose<CR> :silent cdo LsCmdExe 
+  nnoremap <buffer><silent> <space> :call <SID>QfNormalCmd('space')<CR>
+  nnoremap <buffer><silent> <S-space> :call <SID>QfNormalCmd('s-space')<CR>
+  nnoremap <buffer><silent> <C-S-space> :call <SID>QfNormalCmd('c-s-space')<CR>
+  nmap <buffer><silent> o :call <SID>QfFilter('^>','f')<CR><s-space>
+  nmap <buffer><silent> O :call <SID>QfFilter('^[^>]','f')<CR>
+  "nnoremap <buffer> e :cclose<CR> :silent cdo LsCmdExe 
 
 endfunction
 
@@ -299,7 +314,7 @@ function! s:QfNormalCmd(cmd)
   "-----------------------------------------------------------------------------
 
   " show help (list of commands for LsManager
-  if a:cmd ==# 'h'
+  if a:cmd ==# '?'
     cclose
     silent execute 'help lsdyna-managerCommands'
   "-----------------------------------------------------------------------------
@@ -307,19 +322,26 @@ function! s:QfNormalCmd(cmd)
   elseif a:cmd ==# 'y'
     let qf = getqflist()[line('.')-1].text->eval()
     call setreg('+', getbufline(bufname(qf.bufnr), qf.first, qf.last), 'l')
+    echo '1 keyword /' qf.last-qf.first+1 'line(s) yanked to "+" register.'
   "-----------------------------------------------------------------------------
   " yank current keyword (extend)
   elseif a:cmd ==# 'C-y'
     let qf = eval(getqflist()[line('.')-1].text)
     call setreg('+', getbufline(bufname(qf.bufnr), qf.first, qf.last), 'al')
+    echo '1 keyword /' qf.last-qf.first+1 'line(s) yanked to "+" register.'
   "-----------------------------------------------------------------------------
   " yank all keywords from list
   elseif a:cmd ==# 'Y'
     call setreg('+', [], 'l') " empty register first
+    let kwords = 0
+    let lines = 0
     for item in getqflist()
       let qf = eval(item.text)
       call setreg('+', getbufline(bufname(qf.bufnr), qf.first, qf.last), 'al')
+      let kwords += 1
+      let lines += qf.last - qf.first + 1
     endfor
+    echo kwords 'keyword(s) /' lines 'line(s) yanked to "+" register.'
   "-----------------------------------------------------------------------------
   " put after current keyword
   elseif a:cmd ==# 'p'
@@ -335,18 +357,34 @@ function! s:QfNormalCmd(cmd)
     cclose
     silent execute getqflist({'context':''}).context.command
   "-----------------------------------------------------------------------------
-  " delete current keyword
+  " delete/cut current keyword
   elseif a:cmd ==# 'd'
     let qf = eval(getqflist()[line('.')-1].text)
+    call setreg('+', getbufline(bufname(qf.bufnr), qf.first, qf.last), 'l')
     cclose
-    silent execute qf.first ',' qf.last 'delete'
+    silent execute qf.first ',' qf.last 'delete _'
     silent execute getqflist({'context':''}).context.command
+    echo '1 keyword /' qf.last-qf.first+1 'line(s) yanked to "+" register.'
+  "-----------------------------------------------------------------------------
+  " delete/cut current keyword
+  elseif a:cmd ==# 'C-d'
+    let qf = eval(getqflist()[line('.')-1].text)
+    call setreg('+', getbufline(bufname(qf.bufnr), qf.first, qf.last), 'al')
+    cclose
+    silent execute qf.first ',' qf.last 'delete _'
+    silent execute getqflist({'context':''}).context.command
+    echo '1 keyword /' qf.last-qf.first+1 'line(s) yanked to "+" register.'
   "-----------------------------------------------------------------------------
   " delete all keywords
   elseif a:cmd ==# 'D'
-    call <SID>QfNormalCmd('Y') " yank all items
+    call <SID>QfNormalCmd('Y') " yank all items first
     cclose
-    silent execute 'cdo LsCmdExe LsKwordDelete'
+    for item in getqflist()
+      let qf = eval(item.text)
+      " mark lines to delete
+      silent execute qf.first..','..qf.last..'s/^/vim-lsdyna-line-to-delete'
+    endfor
+    silent execute 'g/vim-lsdyna-line-to-delete/delete _'
   "-----------------------------------------------------------------------------
   " remove current item from the list
   elseif a:cmd ==# 'x'
@@ -370,7 +408,8 @@ function! s:QfNormalCmd(cmd)
     endif
     let qflist[lnum-1].text = string(qf) " update qf item with new hide flag
     cclose
-    silent execute qf.first ',' qf.last cmd
+    "silent execute qf.first ',' qf.last cmd
+    silent execute qf.FIRST ',' qf.LAST cmd
     call setqflist([], 'r', #{nr: 0, items: qflist})
     call lsdyna_manager#QfOpen(getqflist({'id':0}).id, lnum)
   "-----------------------------------------------------------------------------
@@ -422,6 +461,65 @@ function! s:QfNormalCmd(cmd)
     execute 'noautocmd buffer' bufnr_1st
     silent execute getqflist({'context':''}).context.command
     call cursor(lnum, 0)
+  "-----------------------------------------------------------------------------
+  " reverse comment/uncomment
+  "elseif a:cmd ==# 'C-p'
+  "  cclose
+  "  silent execute 'LsCurvePlot'
+  "  "silent execute getqflist({'context':''}).context.command
+  "  silent execute 'LsManager define_curve'
+  "-----------------------------------------------------------------------------
+  " select/unselect item
+  elseif a:cmd ==# 'space'
+    let lnum = line('.')
+    let qflist = getqflist()
+    let qf = eval(qflist[lnum-1].text)
+    if !qf.sel
+      let qf.sel = 1
+    else
+      let qf.sel = 0
+    endif
+    let qflist[lnum-1].text = string(qf) " update qf item with new hide flag
+    call setqflist([], 'r', #{nr: 0, items: qflist})
+    call lsdyna_manager#QfOpen(getqflist({'id':0}).id, lnum)
+  " reverse selection
+  elseif a:cmd ==# 's-space'
+    let lnum = line('.')
+    let qflist = getqflist()
+    for i in qflist->len()->range()
+      let qf = eval(qflist[i].text)
+      let qf.sel = qf.sel ? 0 : 1
+      let qflist[i].text = string(qf) " update qf item with new hide flag
+    endfor
+    call setqflist([], 'r', #{nr: 0, items: qflist})
+    call lsdyna_manager#QfOpen(getqflist({'id':0}).id, lnum)
+  " reset selection
+  elseif a:cmd ==# 'c-s-space'
+    let lnum = line('.')
+    let qflist = getqflist()
+    for i in qflist->len()->range()
+      let qf = eval(qflist[i].text)
+      let qf.sel = 0
+      let qflist[i].text = string(qf) " update qf item with new hide flag
+    endfor
+    call setqflist([], 'r', #{nr: 0, items: qflist})
+    call lsdyna_manager#QfOpen(getqflist({'id':0}).id, lnum)
+  " select base on patern
+  elseif a:cmd ==# 's'
+    let lnum = line('.')
+    let selstr = input('Select: ')
+    let qflist = getqflist()
+    let qflines = getline(1, line('$'))
+    for i in qflines->len()->range()
+      if qflines[i] =~? selstr 
+        let qf = eval(qflist[i].text)
+        let qf.sel = 1
+        let qflist[i].text = string(qf)
+        let lnum = i
+      endif
+    endfor
+    call setqflist([], 'r', #{nr: 0, items: qflist})
+    call lsdyna_manager#QfOpen(getqflist({'id':0}).id, lnum)
   endif
 
 endfunction

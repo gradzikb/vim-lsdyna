@@ -36,6 +36,7 @@ highlight CursorLine guifg=NONE      guibg=Gray20   gui=NONE
 highlight StatusLine guifg=White     guibg=Blue     gui=NONE
 highlight Pmenu      guifg=white     guibg=black    gui=NONE
 highlight PmenuSel   guifg=black     guibg=white    gui=NONE
+highlight link PopupSelected PmenuSel
 
 "-------------------------------------------------------------------------------
 " Terminal
@@ -49,6 +50,7 @@ highlight CursorLine ctermfg=NONE      ctermbg=NONE      cterm=Underline
 highlight StatusLine ctermfg=Black     ctermbg=White     cterm=NONE
 highlight Pmenu      ctermfg=white     ctermbg=black     cterm=NONE
 highlight PmenuSel   ctermfg=black     ctermbg=white     cterm=NONE
+highlight link PopupSelected PmenuSel
 
 "-------------------------------------------------------------------------------
 "    LS-DYNA HIGHLIGHT COLORS
@@ -61,11 +63,13 @@ highlight lsdynaComment       guifg=LightRed guibg=bg    gui=NONE
 highlight lsdynaKeywordName   guifg=Yellow   guibg=bg    gui=NONE
 highlight lsdynaKeywordOption guifg=Green    guibg=bg    gui=NONE
 highlight lsdynaTitle         guifg=Cyan     guibg=bg    gui=NONE
-highlight lsdynaColumn        guifg=White    guibg=Brown gui=NONE
+"highlight lsdynaColumn        guifg=White    guibg=Brown gui=NONE
+highlight lsdynaColumn        guifg=White    guibg=#303030 gui=NONE
 
 "-------------------------------------------------------------------------------
 " Terminal
 
+highlight lsdynaComment       ctermfg=Red    ctermbg=bg  cterm=NONE
 highlight lsdynaComment       ctermfg=Red    ctermbg=bg  cterm=NONE
 highlight lsdynaKeywordName   ctermfg=Yellow ctermbg=bg  cterm=NONE
 highlight lsdynaKeywordOption ctermfg=Green  ctermbg=bg  cterm=NONE

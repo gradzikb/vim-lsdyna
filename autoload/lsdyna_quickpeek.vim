@@ -38,139 +38,75 @@ function! lsdyna_quickpeek#Quickpeek(what, options) abort
   let options.includes = get(a:options, 'includes', 0)
 
   "-----------------------------------------------------------------------------
-  " charwise visual mode
-
-  if options.mode ==# 'v'
-
-    let pos1 = getpos("'<")
-    let pos2 = getpos("'>")
-    let expr = getline(pos1[1])[pos1[2]-1:pos2[2]-1]->substitute('[ &<>]','','g')
-
-    " find all *PARAMETER and build global list
-    let g:lsdyna_manager_parameters = {}
-    let qfid = lsdyna_vimgrep#Vimgrep('parameter', {}) 
-    let kwords = getqflist({'id':qfid, 'items':''}).items
-    call map(kwords, {_, kword->lsdyna_parser#Keyword({'lnum':kword.lnum, 'bufnr':kword.bufnr})._Parameter()})
-
-    let eval = lsdyna_parameter#Eval(expr)->str2float()->printf('%.4g')
-    call cursor(pos2[1], pos2[2])
-    call popup_atcursor(eval, #{
-         \ border:[],
-         \ moved:'any',
-         \ filter:'QP_popup_filter_Quit',
-         \})
-
-  "-----------------------------------------------------------------------------
   " linewise visual mode
 
-  elseif options.mode ==# 'V'
-
-    let lnum1 = line("'<")
-    let lnum2 = line("'>")
-    let lines = getline(lnum1,lnum2)
+  if options.mode ==# 'V'
 
     let kword = lsdyna_parser#Keyword({})
+    call kword.SubParam()
 
-    let g:lsdyna_manager_parameters = {}
-    let qfid = lsdyna_vimgrep#Vimgrep('parameter', {}) 
-    let kwords = getqflist({'id':qfid, 'items':''}).items
-    call map(kwords, {_, kword->lsdyna_parser#Keyword({'lnum':kword.lnum, 'bufnr':kword.bufnr})._Parameter()})
+    let lnum1 = getpos("'<")[1] - kword.FIRST
+    let lnum2 = getpos("'>")[1] - kword.FIRST
 
-    for i in range(len(lines))
-
-      if lines[i][0] ==? '$'
-        continue
-      endif
-
-      if lines[i] =~? '[&<>]'
-        let kwrow = kword.GetText({'curline':lnum1+i, 'rowlist':'', 'isfreeformat':''})
-        let cols = kwrow.rowlist
-        for j in range(len(cols))
-          if cols[j] =~? '[&<>]'
-            let cols[j] = lsdyna_parameter#Eval(cols[j]->substitute('[ &<>]','','g'))
-            \             ->str2float()
-            \             ->printf('%'..len(cols[j])..'.4g')
-          endif
-        endfor 
-        let lines[i] = kwrow.isfreeformat ? cols->join(',') : cols->join('')
-      endif
-
-    endfor
-
-    call s:QP_popup_create(lines, {})
+    call s:QP_popup_create(kword.lines[lnum1 : lnum2], {})
 
   "-----------------------------------------------------------------------------
-  " normal mode
+  " character/normal mode
 
+  elseif options.mode ==# 'v' || options.mode ==# 'n'
+
+    " keyword name or comment line ... do nothing
+    "if getline('.')[0] =~? '[*$]'
+    "  return
+    "endif
+
+    " in character mode take selected text
+    if options.mode ==# 'v'
+
+      let pos1 = getpos("'<")
+      let pos2 = getpos("'>")
+      let peekValue = getline(pos1[1])[pos1[2]-1 : pos2[2]-1]
+
+    " in normal mode take ls-dyna column under the cursor
     elseif options.mode ==# 'n'
- 
-    " if there is only one popup window and it includes *PARAMETER use this
-    " parameter value for quickpeek
-    if len(popup_list())==1 && b:popup_items_display[0].name=~?'PARAMETER'
-      let peekValue = b:popup_items_display[0].peval->str2float()->float2nr()->string()
-    " any other call
-    else
-      if !empty(a:what)
-        let peekValue = a:what
-      else
-        let peekValue = lsdyna_parser#Keyword(line('.'), bufnr('%'), '').GetText({'cword':''}).cword
-      endif
+
+      let kword = lsdyna_parser#Keyword({})
+      call kword._Autodetect()
+      call kword.Layout(kword)
+
+      " find keyword line and column number for current cursor position
+      let lnum = kword.curline - kword.FIRST
+      let lens = kword.layout[lnum]->mapnew({_,val -> val.len})
+      let cnum = 0 " column number
+      let tlen = 0 " totall length
+      for len in lens
+        let tlen += len
+        if kword.curcol <= tlen
+          break
+        endif
+        let cnum += 1
+      endfor
+
+      " column string under the cursor
+      let Split = function('lsdyna_common#Split')
+      let cols = kword.lines[lnum]->Split(lens)
+      let peekValue = cols[cnum]
+
     endif
 
-    call popup_clear()
+    let peekValue = peekValue->substitute('[ &<>]', '', 'g')
 
-    " there is nothing to do here ... goodbye
-    if getline('.')[0] =~? '[*$]' || empty(peekValue)
-      return
-    endif
+    "call popup_clear()
+    let b:popup_items = []
 
     "-----------------------------------------------------------------------------
-    " peek keyword id
-
+    " peekValue is id number
     if peekValue =~? '^\d\+$'
 
-      " what kword I will be looking for?
-      let peekValue = peekValue->str2nr()
-      let peekHeader = s:GetHeader()
-      let kwordToLook = get(g:lsdynaLibHeaders, peekHeader, 'part set mat section define')
-      let b:popup_items = s:MatchKeywords(kwordToLook, peekValue, options.includes)
-
-      " add file line in case I am looking over many includes so I know in which
-      " include file the kword is
-      if options.includes
-        for i in range(len(b:popup_items))
-          call insert(b:popup_items[i].lines, '$ FILE: '..fnamemodify(b:popup_items[i].file, ':t'), 0)
-        endfor
-      endif
-
-      " zero ids found --> show message
-      if len(b:popup_items) == 0
-        call popup_atcursor('No reference found for '..peekValue, #{
-             \ border:[],
-             \ moved:'any',
-             \ filter:'QP_popup_filter_Quit',
-             \})
-      " one item found --> display popup window for item in 'b:popup_items'
-      elseif len(b:popup_items) == 1
-        call QP_popup_display(0,0)
-      " many ids found --> display popup menu
-      else
-        let kword_names = b:popup_items->copy()->map({idx, val->idx+1..'. '..val.name})
-        let b:winid_ids = popup_menu(kword_names, #{
-             \ callback: 'QP_popup_display',
-             \ pos:'topleft',
-             \ line:"cursor+1",
-             \ col:"cursor",
-             \ border:[0,0,0,0],
-             \ })
-      endif
-
-    "-----------------------------------------------------------------------------
-    " peek parameter name
-    else
+    " peekValue is parameter name
+    elseif peekValue =~? '^\h\w*$'
 
       " parameter name to look
-      "let pname = expand("<cword>")
       let b:popup_items = s:MatchKeywords('parameter', peekValue, options.includes)
 
       " add line with EVAL value
@@ -178,34 +114,79 @@ function! lsdyna_quickpeek#Quickpeek(what, options) abort
         let param = b:popup_items[i]
         if param.ptype ==? 'I'
           let peval = param.peval->str2float()->float2nr()->string()
+          let peekValue = peval " if parameter value is integer I am using it later as id to look other keywords
         elseif param.ptype ==? 'R'
           let peval = param.peval->str2float()->printf('%.4g')
+          let peekValue = 0
         else
           let peval = param.peval
+          let peekValue = 0
         endif  
         call insert(b:popup_items[i].lines, '$ EVAL: '..peval, 0)
       endfor
 
-      " add file line in case I am looking over many includes 
-      if options.includes
-        for i in range(len(b:popup_items))
-          call insert(b:popup_items[i].lines, '$ FILE: '..fnamemodify(b:popup_items[i].file, ':t'), 0)
-        endfor
-      endif
+    " peekValue is expression
+    else
+      " find all *PARAMETER and build global list
+      let g:lsdyna_manager_parameters = {}
+      let qfid = lsdyna_vimgrep#Vimgrep('parameter', {}) 
+      let kwords = getqflist({'id':qfid, 'items':''}).items
+      call map(kwords, {_, kword->lsdyna_parser#Keyword({'lnum':kword.lnum, 'bufnr':kword.bufnr})._Autodetect()})
 
-      "---------------------------------------------------------------------------
-      " display message for no found
-      if len(b:popup_items) == 0
-        call popup_atcursor('No reference found for '..peekValue, #{
-             \ border:[],
-             \ moved:'any',
-             \ filter:'QP_popup_filter_Quit',
-             \})
-      else
-        " display popup windows for items in 'b:popup_items'
-        call QP_popup_display(0,0)
-      endif
+      let eval = lsdyna_parameter#Eval(peekValue)->str2float()->printf('%.4g')
+      call cursor(pos2[1], pos2[2])
+      call popup_atcursor(eval, #{
+           \ border:[],
+           \ moved:'any',
+           \ borderchars:['-', '|', '-', '|'],
+           \ filter:'QP_popup_filter_Quit',
+           \})
+      return
 
+    endif
+
+    "-----------------------------------------------------------------------------
+    " peek keyword id
+    " id to look for
+    let peekValue = peekValue->str2nr()->abs()
+    
+    " not parsed keyword get id 0, I do not want to add them to peek list
+    if peekValue != 0
+      let peekHeader = s:GetHeader()
+      let kwordToLook = get(g:lsdynaLibHeaders, peekHeader, 'part set mat section define')
+      let b:popup_items += s:MatchKeywords(kwordToLook, peekValue, options.includes)
+    endif
+
+    " add file line in case I am looking over many includes so I know in which
+    " include file the kword is
+    if options.includes
+      for i in range(len(b:popup_items))
+        call insert(b:popup_items[i].lines, '$ FILE: '..fnamemodify(b:popup_items[i].file, ':t'), 0)
+      endfor
+    endif
+
+    " zero ids found --> show message
+    if len(b:popup_items) == 0
+      call popup_atcursor('No reference found for '..peekValue, #{
+           \ border:[],
+           \ moved:'any',
+           \ borderchars:['-', '|', '-', '|'],
+           \ filter:'QP_popup_filter_Quit',
+           \})
+    " one item found --> display popup window for item in 'b:popup_items'
+    elseif len(b:popup_items) == 1
+      call QP_popup_display(0,1)
+    " many ids found --> display popup menu
+    else
+      let kword_names = b:popup_items->copy()->map({idx, val->idx+1..'. '..val.name})
+      let b:winid_ids = popup_menu(kword_names, #{
+           \ border:[0,0,0,0],
+           \ callback: 'QP_popup_display',
+           \ col:"cursor",
+           \ line:"cursor+1",
+           \ pos:'topleft',
+           \ PopupSelected:'PmenuSel',
+           \ })
     endif
 
   endif
@@ -220,40 +201,13 @@ function! QP_popup_display(winid, result) abort
   " Callback function for popup menu. Create keyword popup for user selection.
   "-----------------------------------------------------------------------------
 
-  " script callback, not from other popup
-  if a:winid == 0
-    let b:popup_items_display = b:popup_items
-
-  " kword ids popup menu --> display duplicates of selection
-  elseif a:winid == b:winid_ids
-
-    let item_selected = b:popup_items[a:result-1]
-    " kword group is kword 1st or 1st & 2nd word in kword name
-    " *MAT_ELASTIC -> *MAT
-    " *SET_PART_LIST -> *SET_PART
-    if item_selected.name =~? '^\(*SET_\)\|\(*DEFINE_\)'
-      let kword_group = item_selected.name->split('_')[:1]->join('_')
-    else
-      let kword_group = item_selected.name->split('_')[0]
-    endif
-    " find keyword duplicates in the same group
-    let b:popup_items_display = b:popup_items->copy()->filter(
-    \ {_, val -> val.id==item_selected.id && val.name=~?'^'..kword_group})
-
-  " duplicates popup menu -> display selection only
-  elseif a:winid == b:winid_duplicates
-    let b:popup_items_display = [b:popup_items[a:result-1]]
+  " Cancelling the menu (push ESC) invokes the callback with -1.
+  if a:result > 0
+    let b:popup_items_display = copy([b:popup_items[a:result-1]]) " save displayed kword
+    return s:QP_popup_create(b:popup_items[a:result-1].lines, {})
   endif
 
-  " create popup windows
-  call popup_clear()
-  let height = 1
-  for kword in b:popup_items_display
-    let popup_id = s:QP_popup_create(kword.lines, #{line: 'cursor+'..height})
-    let height += popup_getpos(popup_id).height
-  endfor
-
-  return popup_id
+  return 0
 
 endfunction
 
@@ -273,7 +227,8 @@ function! s:QP_popup_create(what, options)
                 \ moved:[0,0,0],
                 \ minwidth:80,
                 \ maxheight:20,
-                \ border:[],
+                \ border:[1,1,1,1],
+                \ borderchars:['-', '|', '-', '|'],
                 \ title:'QuickPeek',
                 \ drag:'1',
                 \ close:'button',
@@ -307,22 +262,27 @@ function! QP_popup_filter(winid, key) abort
   "-----------------------------------------------------------------------------
 
   if a:key == "\<CR>"
-    if len(b:popup_items_display) == 1
-      call popup_clear()
-      let bufnr = b:popup_items_display[0].bufnr
-      let lnum = b:popup_items_display[0].lnum
-      silent execute 'buffer' bufnr
-      call cursor(lnum, 0)
-    elseif len(b:popup_items_display) > 1
-      let popup_text = b:popup_items_display->copy()->map({idx, val->idx+1..'. '..val.name})
-      let b:winid_duplicates = popup_menu(popup_text, #{
-           \ callback: 'QP_popup_display',
-           \ pos:'topleft',
-           \ line:"cursor+1",
-           \ col:"cursor",
-           \ border:[0,0,0,0],
-           \ })
-    endif
+    "if len(b:popup_items_display) == 1
+    "  call popup_clear()
+    "  let bufnr = b:popup_items_display[0].bufnr
+    "  let lnum = b:popup_items_display[0].lnum
+    "  silent execute 'buffer' bufnr
+    "  call cursor(lnum, 0)
+    "elseif len(b:popup_items_display) > 1
+    "  let popup_text = b:popup_items_display->copy()->map({idx, val->idx+1..'. '..val.name})
+    "  let b:winid_duplicates = popup_menu(popup_text, #{
+    "       \ callback: 'QP_popup_display',
+    "       \ pos:'topleft',
+    "       \ line:"cursor+1",
+    "       \ col:"cursor",
+    "       \ border:[0,0,0,0],
+    "       \ })
+    "endif
+    call popup_clear()
+    let bufnr = b:popup_items_display[0].bufnr
+    let lnum = b:popup_items_display[0].lnum
+    silent execute 'buffer' bufnr
+    call cursor(lnum, 0)
     return 1
   elseif a:key == 'q' || a:key == "\<ESC>"
     call popup_clear()
@@ -349,7 +309,6 @@ endfunction
 "-------------------------------------------------------------------------------
 
 function! s:MatchKeywords(kword, id, inclFlag) abort
-
   "-----------------------------------------------------------------------------
   " Function to match keywords for id or name.
   "
@@ -365,9 +324,9 @@ function! s:MatchKeywords(kword, id, inclFlag) abort
   let vimgrepList = getqflist({'id':qfid, 'items':0}).items
 
   " oops ... I found nothing ... goodbye
-  if len(vimgrepList) == 0
-    return []
-  endif
+  "if len(vimgrepList) == 0
+  "  return []
+  "endif
 
   " parse keywords
   let kwords = []
@@ -377,21 +336,11 @@ function! s:MatchKeywords(kword, id, inclFlag) abort
   endfor
 
   " look for matching id
-  "let peekItems = {}
   let peekItems = []
   for kword in kwords
-
-    " parameter object has no 'id' member
-    if !has_key(kword, 'id')
-      if kword.pname ==? a:id
+      if kword.id ==? a:id
         call add(peekItems, kword)
       endif
-    " keywords with 'id'
-    else
-      if kword.id == a:id
-        call add(peekItems, kword)
-      endif
-    endif
   endfor
 
   return peekItems
@@ -432,6 +381,72 @@ function! s:GetHeader() abort
   let header = tolower(substitute(fieldVal, "[#$:]\\?\\s*", "", "g"))
 
   return header
+
+endfunction
+
+"-------------------------------------------------------------------------------
+function! lsdyna_quickpeek#PeekHeaderToggle() abort
+
+  if !exists('b:lsdyna_peekheader') || b:lsdyna_peekheader == v:false
+    let b:lsdyna_peekheader = v:true
+    augroup lsdyna-peekHeader
+      autocmd!
+      autocmd CursorMoved * call s:PeekHeader()
+    augroup END
+    silent call s:PeekHeader()
+    echo 'Keyword peek on.'
+  else
+    let b:lsdyna_peekheader = v:false
+    autocmd! lsdyna-peekHeader
+    echo 'Keyword peek off.'
+  endif
+
+endfunction
+
+function! s:PeekHeader() abort
+
+  if !exists('b:peek_line')
+    let b:peek_line = -1
+  endif
+
+  " do nothing in LsManager window
+  if &filetype !=? 'lsdyna'
+    return
+  endif
+
+  " do nothing if you are still in the same line
+  if line('.') == b:peek_line
+    return
+  endif
+ 
+  " do nothing for comment/keyword line 
+  "if getline('.')[0] =~ '[*$]'
+  "  let b:peek_line = line('.')
+  "  return
+  "endif
+
+  let b:peek_line = line('.')
+
+  let kw = lsdyna_parser#Keyword({})
+  call kw._Autodetect()
+  call kw.Layout(kw)
+"call input(kw.layout->string())
+  "let rownr = kw.Get(#{rownr:'.'}).rownr
+  "let kw_instance = kw._Autodetect()[0]
+  "let layout = kw.layout[line('.')-kw.FIRST]
+  let text = ''
+  for col in kw.layout->get(line('.')-kw.FIRST, [])
+    let text ..= col.header->printf('%'..col.len..'s')
+  endfor
+
+  call popup_create(text, #{
+       \ line:'cursor-1',
+       \ col:1,
+       \ pos:'botleft',
+       \ moved:[line('.'),0,256],
+       \ highlight:'CursorLine',
+       \ minwidth:80,
+       \})
 
 endfunction
 

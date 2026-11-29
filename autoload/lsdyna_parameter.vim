@@ -233,7 +233,8 @@ function s:Eval_func(string)
     " substitute function with results
     let str_start = idx
     let str_end   = pos_close_bracket
-    let expr = strpart(expr, 0, str_start) . string(eval) . strpart(expr, str_end+1)
+    "let expr = strpart(expr, 0, str_start) . string(eval) . strpart(expr, str_end+1)
+    let expr = strpart(expr, 0, str_start) .. printf('%10f', eval) .. strpart(expr, str_end+1)
 
   endwhile
   return expr
@@ -253,7 +254,7 @@ function s:Eval_expression(expr)
 
   let eval = eval(expr)
   "return string(eval)
-  return printf('%.10e', eval)
+  return printf('%10f', eval)
 
 endfunction
 
@@ -261,18 +262,19 @@ endfunction
 
 function lsdyna_parameter#Eval(expr)
 
+  " clean up expression
+  let expr = substitute(a:expr, '[ &<>]', '', 'g')
   " find all parameter names in current expression
   let pnames = []
   let start = 0
   while 1
-    let match = matchstrpos(a:expr, '\h\w*\ze\([-+*/)]\|$\)', start, 1) 
+    let match = matchstrpos(expr, '\h\w*\ze\([-+*/,)]\|$\)', start, 1) 
     if match[1] == -1 | break | endif
     call add(pnames, toupper(match[0]))
     let start = match[2] + 1
   endwhile
 
   " substitute parameter name to parameter value in expression
-  let expr = a:expr
   for pn in pnames
     let expr = substitute(expr, '\c\(^\|\W\)\zs'.pn.'\ze\($\|\W\)', get(g:lsdyna_manager_parameters,pn,pn), 'g')
   endfor

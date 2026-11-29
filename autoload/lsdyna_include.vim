@@ -54,6 +54,13 @@ function! lsdyna_include#Open(lnum, flag)
         let dir_path =  substitute(fnamemodify(incl.path,':p:h'),'/','\','g')
         execute 'silent ! explorer' dir_path
       endif
+    elseif a:flag ==# 'v' && incl.read
+      let cmd = 'silent ! gvim ' .. fnamemodify(incl.path, ':p')
+      execute cmd
+    elseif a:flag ==# 'y'
+      call setreg('+', incl.path->substitute('/','\','g'), 'c')
+    elseif a:flag ==# 'p' && incl.read
+      silent execute '!start /B ' g:lsdynaPathPreProc incl.path->substitute('/','\','g')
     else
       echo 'Path ' .. incl.path .. ' not found!'
     endif
@@ -99,14 +106,15 @@ function! lsdyna_include#Resolve(path)
   "                        1 - file can be read
   "-----------------------------------------------------------------------------
 
-let s:i+=1
+  let s:i+=1
   " include path respect to master (current working directory)
   if filereadable(a:path) || isdirectory(a:path)
-    return {'read':1, 'path':a:path}
+    return {'read':1, 'path':a:path->fnamemodify(":p")}
   endif
 
   " include path respect to current include file
-  let path = expand('%:p:h').'/'.a:path
+  "let path = expand('%:p:h').'/'.a:path
+  let path = simplify(expand('%:p:h').'/'.a:path)
   if filereadable(path) || isdirectory(a:path)
     return {'read':1, 'path':path}
   endif
@@ -114,9 +122,11 @@ let s:i+=1
   " look in include_paths
   let incl_paths = lsdyna_include#GetIncludePaths()
   for incl_path in incl_paths
-    let path = incl_path.'/'.a:path
+    "let path = incl_path.'/'.a:path
+    "let path = incl_path .. a:path
+    let path = simplify(incl_path .. a:path)
     if filereadable(path) || isdirectory(a:path)
-      return {'read':1, 'path':path}
+      return {'read':1, 'path':path->fnamemodify(":p")}
     endif
   endfor
 
@@ -201,7 +211,7 @@ function! lsdyna_include#Touch(command)
     call incl.SetPath(new_path, '')
     call incl.Delete()
     call incl.Write()
-    call cursor(incl.lnum + incl.pathlnum1 - 1, 0)
+    call cursor(incl.pathlnum1 - 1, 0)
 
   endif
 
@@ -345,6 +355,125 @@ function! lsdyna_include#CommentIncludes(bang, ...)
   if qfopen
     execute qf.context.command
   endif
+
+endfunction
+
+"-------------------------------------------------------------------------------
+
+function! lsdyna_include#Copy(bang, path)
+
+  "-----------------------------------------------------------------------------
+  " Function to copy includes
+  "
+  " Arguments:
+  " - bang : 0 : only includes in current file
+  "          1 : all includes, search recursive
+  " - path : path where copy includes
+  " Return:
+  " - None
+  "-----------------------------------------------------------------------------
+
+  " build list of includes
+  if a:bang
+    let qfid = lsdyna_vimgrep#Vimgrep('include', {'includes':1})
+  else
+    let qfid = lsdyna_vimgrep#Vimgrep('include', {'includes':0})
+  endif
+  let incls = []
+  for kw in getqflist({'id':qfid, 'items':'', 'context':''}).items
+    call extend(incls, lsdyna_parser#Keyword(kw.lnum, kw.bufnr, 'f')._Autodetect())
+  endfor
+
+  "----------------------------------------------------------------------------
+  " copy include files
+
+  let log = ['LsInclCopy log file.']
+
+  if has('win64')
+    let destPath = a:path->fnamemodify(':p:gs|/|\|:s|\\\?$|\|')
+    let masterdeck = expand('%')->fnamemodify(':p:gs|/|\|')
+  elseif has('unix')
+    let destPath = a:path->fnamemodify(':p:gs|\|/|:s|/\?$|/|')
+    let masterdeck = expand('%')->fnamemodify(':p:gs|\|/|')
+  endif
+  let log += ['']
+  let log += ['Model  : ' .. masterdeck]
+  let log += ['Target : ' .. destPath]
+  let log += ['Date   : ' .. strftime("%d %b %Y %X")]
+  let log += ['']
+
+  let nfiles = 0
+  let nfail = 0
+  for incl in incls
+    if incl.name !~ 'PATH' && incl.read && !incl.hide
+
+      let nfiles += 1
+
+      "------------------------------------------------------------------------
+      if has('win64')
+        let srcPath  = incl.path->fnamemodify(':p:gs|/|\|')
+        let cmd = 'xcopy ' .. srcPath .. ' ' .. destPath .. ' /I /Y'
+      elseif has('unix')
+        let srcPath  = incl.path
+        let cmd = 'mkdir -p ' .. destPath .. ' && cp ' .. srcPath .. ' ' .. destPath
+      endif
+
+      "------------------------------------------------------------------------
+      if filereadable(destPath..srcPath->fnamemodify(':t'))
+        echohl Statement | echo 'Wrn: Overwriting include' srcPath->fnamemodify(':t') | echohl None
+        let log += [nfiles..'. Overwrote. '..srcPath]
+      else
+        echohl Identifier | echo 'Msg: Coping include' srcPath->fnamemodify(':t') | echohl None
+        let log += [nfiles..'. Copied.    '..srcPath]
+      endif
+
+      "------------------------------------------------------------------------
+      "echo cmd
+      silent execute '!' cmd
+
+
+    elseif incl.name !~ 'PATH' && !incl.read && !incl.hide
+
+      let nfail += 1
+      echohl WarningMsg | echo 'Err! Missing include' incl.path->fnamemodify(':t') | echohl None
+      let log += [nfiles..'. Missed.    '..incl.pathraw]
+      "if input('Continue (y/n)? ') !=# 'y'
+      "  return
+      "endif
+      "echo "\n"
+
+    endif
+  endfor
+
+  "----------------------------------------------------------------------------
+  " update all *INCLUDE with new paths
+  " comment all *INCLUDE_PATH
+
+  " setting new path can change number of lines for *INCLUDE keyword, if true
+  " next keyword will be in new position, this is not a problem if I loop from
+  " last to first *INCLUDE keyword since it will not touch lines above
+  for incl in reverse(incls)
+    execute 'buffer' incl.bufnr
+    if !incl.hide
+
+      if incl.name =~ 'PATH'
+        call incl.Comment(g:lsdynaCommentString)
+      else
+        call incl.SetPath(incl.path->fnamemodify(':t'),'')
+      endif
+      call incl.Delete()
+      call incl.Write()
+
+    endif
+    silent execute 'saveas!' destPath .. expand('%')->fnamemodify(':t')
+  endfor
+
+  "----------------------------------------------------------------------------
+  let ntotal = nfiles + nfail
+  let log += ['']
+  let log += [nfiles .. ' of ' .. ntotal .. ' include file(s) copied.']
+  call writefile(log, destPath..expand('%')->fnamemodify(':t')..'.log')
+  echohl Identifier | echo 'Msg: ' .. nfiles .. ' of ' .. ntotal .. ' include file(s) copied.' | echohl None
 
 endfunction
 

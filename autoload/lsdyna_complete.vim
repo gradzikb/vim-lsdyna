@@ -277,12 +277,10 @@ function! lsdyna_complete#CompleteDone()
 
     let incl = lsdyna_parser#Keyword('.', '%', '')._Autodetect()[0]
     call incl.SetPath(incl.pathraw,'')
-    let pathlnum2 = incl.pathlnum2 " new position of last line of path, I need it to set cursor at the end 
     call incl.Delete()
     call incl.Write()
     " restor cursor position at the end of path
-    let lnum = incl.first + pathlnum2
-    call cursor(lnum, len(getline(lnum))+1)
+    call cursor(incl.pathlnum2, len(getline(incl.pathlnum2))+1)
     normal! zo
 
   endif
@@ -394,7 +392,6 @@ function! lsdyna_complete#CompletefuncPre()
       call map(include_paths, {idx, val -> val .. '/' .. path})
     endif
   endif
-
   " find all files/directories and store it w/o paths
   " add separator for directories only, it easy to see what is on the list and
   " also I do not have to add path separator manually to follow the path
@@ -441,7 +438,6 @@ function! lsdyna_complete#Completefunc(findstart, base)
     return start
 
   else
-
     " base_skip is part of text which will be removed from match in case part of
     " the file name is in previous line
     let lineUp = getline(line('.')-1)  
@@ -449,8 +445,12 @@ function! lsdyna_complete#Completefunc(findstart, base)
 
     " test names against completion text
     let complete = []
+    let base = b:base->substitute('*', '.*', 'g')
+    \                ->substitute('?', '.', 'g')
+    let base = '^' .. base
     for file in b:match
-      if file =~? '^' .. b:base " !!! test against b:base not a:base
+      "if file =~? '^' .. b:base " !!! test against b:base not a:base
+      if file =~? base
         call add(complete, {'word' : substitute(file,base_skip,'',''),
                           \ 'abbr' : file
                           \})

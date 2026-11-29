@@ -50,32 +50,36 @@ endfunction
 
 "-------------------------------------------------------------------------------
 
-function! lsdyna_misc#KwordDelete(bang, range, line1, line2, ...)
-
-  " ----------------------------------------------------------------------------
-  " Function to delete all specific keywords.
-  " ----------------------------------------------------------------------------
-
-  if a:range == 0
-    let kw_lnum = 0
-    let qfid = lsdyna_vimgrep#Vimgrep(join(a:000), #{notlook:a:bang})
-    for item in getqflist({'id':qfid, 'items':''}).items
-      " after I delete kword number of lines will change, it means kw position will
-      " change. I must substract number of lines I deleted from kw position.
-      let kword = lsdyna_parser#Keyword(item.lnum - kw_lnum, item.bufnr, 'fc')
-      call kword.Delete()
-      let kw_lnum = kw_lnum + (kword.last - kword.first) + 1
-    endfor
-  " range set, delete all specific lines
-  else
-    " I must not delete line by line since it will change order of my lines
-    " first I prefix all lines I want to delete and next I do it in one step
-    silent execute a:line1..','..a:line2..'s/^/'..'vim-lsdyna-line-to-delete'
-    " block hole register is used to not change unnamed register
-    silent execute 'g/vim-lsdyna-line-to-delete/delete _'
-  endif
-
-endfunction
+"function! lsdyna_misc#KwordDelete(bang, range, line1, line2, ...)
+"
+"  " ----------------------------------------------------------------------------
+"  " Function to delete all specific keywords.
+"  " ----------------------------------------------------------------------------
+"
+"  if a:range == 0 && a:0 == 0
+"    cclose
+"    let kw = lsdyna_parser#Keyword({})
+"    call kw.Delete()
+"  elseif a:range == 0
+"    let kw_lnum = 0
+"    let qfid = lsdyna_vimgrep#Vimgrep(join(a:000), #{notlook:a:bang})
+"    for item in getqflist({'id':qfid, 'items':''}).items
+"      " after I delete kword number of lines will change, it means kw position will
+"      " change. I must substract number of lines I deleted from kw position.
+"      let kword = lsdyna_parser#Keyword(item.lnum - kw_lnum, item.bufnr, 'fc')
+"      call kword.Delete()
+"      let kw_lnum = kw_lnum + (kword.last - kword.first) + 1
+"    endfor
+"  " range set, delete all specific lines
+"  else
+"    " I must not delete line by line since it will change order of my lines
+"    " first I prefix all lines I want to delete and next I do it in one step
+"    silent execute a:line1..','..a:line2..'s/^/'..'vim-lsdyna-line-to-delete'
+"    " block hole register is used to not change unnamed register
+"    silent execute 'g/vim-lsdyna-line-to-delete/delete _'
+"  endif
+"
+"endfunction
 
 "-------------------------------------------------------------------------------
 
@@ -324,8 +328,43 @@ endfunction
 
 function lsdyna_misc#Asteriks() abort
 
-  let kword = lsdyna_parser#Keyword(line('.'), bufnr('%'), '')
-  let @/ = kword.GetText({'cword':''}).cword
+  " parser keyword
+  let kword = lsdyna_parser#Keyword({})
+  call kword._Autodetect()
+  call kword.Layout(kword)
+
+  " find keyword line (lnum) and column number (cnum) for current cursor position
+  let lnum = kword.curline - kword.FIRST
+  let lens = kword.layout[lnum]->mapnew({_,val -> val.len})
+  let cnum = 0 " column number
+  let tlen = 0 " totall length
+  for len in lens
+    let tlen += len
+    if kword.curcol <= tlen
+      break
+    endif
+    let cnum += 1
+  endfor
+
+  " column string under the cursor
+  let Split = function('lsdyna_common#Split')
+  let cols = kword.lines[lnum]->Split(lens)
+  let @/ = cols[cnum]->trim()
+
+endfunction
+
+"-------------------------------------------------------------------------------
+
+function! lsdyna_misc#AddHeader() abort
+
+  cclose
+
+  let kw = lsdyna_parser#Keyword({})
+  call kw._Autodetect()
+  call kw.Layout(kw)
+  call kw.Header()
+  call kw.Delete()
+  call kw.Write()
 
 endfunction
 

@@ -46,9 +46,9 @@ function! lsdyna_vimgrep#Vimgrep(what, options)
   elseif options.type ==? 'kword'
     " 'part *Section' --> '^*\(PART\|SECTION\)'
     let kwords = substitute(a:what, '*', '', 'g')
-    let kwords = toupper(kwords)
+    "let kwords = toupper(kwords)
     let kwords = split(kwords, '\s\+')
-    let search_pattern = '^\(\' .. g:lsdynaCommentString .. '\)\?\*\('.join(kwords, '\|').'\)'
+    let search_pattern = '\c^\(\' .. g:lsdynaCommentString .. '\)\?\*\('.join(kwords, '\|').'\)'
   endif
 
   if options.notlook
